@@ -1,0 +1,54 @@
+{
+  "dataset": "basicmotions",
+  "windows": 240,
+  "sessions": 80,
+  "devices": 8,
+  "cv": "StratifiedGroupKFold(5) grouped by session",
+  "models": {
+    "random_forest": {
+      "window_accuracy": 0.9958,
+      "window_macro_f1": 0.9958,
+      "session_accuracy": 1.0
+    },
+    "logistic_regression": {
+      "window_accuracy": 0.9917,
+      "window_macro_f1": 0.9917,
+      "session_accuracy": 1.0
+    }
+  },
+  "best_model": "random_forest",
+  "top_features": [
+    [
+      "acc_mag_mean",
+      0.168
+    ],
+    [
+      "ax_std",
+      0.1025
+    ],
+    [
+      "sma",
+      0.0976
+    ],
+    [
+      "ay_std",
+      0.0935
+    ],
+    [
+      "ay_mean",
+      0.0867
+    ],
+    [
+      "gyro_mag_mean",
+      0.0808
+    ],
+    [
+      "ax_mean",
+      0.064
+    ],
+    [
+      "jerk",
+      0.0534
+    ]
+  ]
+}

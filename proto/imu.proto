@@ -1,0 +1,31 @@
+// Wire format between sensor devices and the processor.
+//
+// One MQTT message on topic "imu/<device_id>" carries one ImuBatch.
+// Batching (e.g. 10 samples per message) keeps the per-message overhead
+// of MQTT and TCP small compared to the payload.
+syntax = "proto3";
+
+package msp.v1;
+
+// One reading of a 6-axis IMU (accelerometer + gyroscope).
+message ImuSample {
+  uint64 seq  = 1;  // per-device sequence number, +1 for every sample
+  int64  t_us = 2;  // device timestamp in microseconds
+  float  ax   = 3;  // acceleration, device units (g or m/s^2)
+  float  ay   = 4;
+  float  az   = 5;
+  float  gx   = 6;  // angular rate, device units (rad/s or deg/s)
+  float  gy   = 7;
+  float  gz   = 8;
+}
+
+message ImuBatch {
+  string device_id      = 1;
+  // A recording session. Windows never span two sessions.
+  string session_id     = 2;
+  uint32 sample_rate_hz = 3;
+  // Ground-truth activity for replayed datasets (-1 = unknown).
+  // Real devices leave it at -1; it is stored only to evaluate the classifier.
+  sint32 label          = 4;
+  repeated ImuSample samples = 5;
+}

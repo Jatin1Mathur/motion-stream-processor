@@ -1,0 +1,26 @@
+# Doxygen configuration: API docs for the C++ core.
+#   doxygen Doxyfile   ->  docs/api/html/index.html
+PROJECT_NAME           = "Motion Stream Processor"
+PROJECT_BRIEF          = "C++17 IoT pipeline: IMU data over MQTT/Protobuf -> parallel motion features -> PostgreSQL"
+PROJECT_NUMBER         = 1.0.0
+OUTPUT_DIRECTORY       = docs/api
+INPUT                  = include src docs/mainpage.md
+FILE_PATTERNS          = *.hpp *.cpp *.md
+RECURSIVE              = YES
+USE_MDFILE_AS_MAINPAGE = docs/mainpage.md
+EXTRACT_ALL            = NO
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = NO
+WARN_IF_UNDOCUMENTED   = YES
+WARN_NO_PARAMDOC       = NO
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+WARN_LOGFILE           = docs/api/warnings.log
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = YES
+CALL_GRAPH             = NO
+CLASS_GRAPH            = YES
+COLLABORATION_GRAPH    = YES
+INCLUDE_GRAPH          = YES
+QUIET                  = YES
+MARKDOWN_SUPPORT       = YES

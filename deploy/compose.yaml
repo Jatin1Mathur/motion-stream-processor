@@ -1,0 +1,62 @@
+# Full stack: broker + database + C++ processor + simulated wearables.
+#
+#   podman compose -f deploy/compose.yaml up --build        (or: docker compose ...)
+#   podman compose -f deploy/compose.yaml run --rm train    (classifier, after a replay)
+#
+# Ports are bound to 127.0.0.1 only; deploy/msp.nft adds a host firewall on top.
+name: msp
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16
+    environment:
+      POSTGRES_USER: msp
+      POSTGRES_PASSWORD: ${MSP_DB_PASSWORD:-msp}
+      POSTGRES_DB: msp
+    volumes:
+      - ../sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro,Z
+      - pgdata:/var/lib/postgresql/data
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U msp -d msp"]
+      interval: 2s
+      retries: 30
+
+  mosquitto:
+    image: docker.io/library/eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro,Z
+    ports: ["127.0.0.1:1883:1883"]
+
+  processor:
+    build: { context: .., dockerfile: deploy/Containerfile }
+    depends_on:
+      postgres: { condition: service_healthy }
+      mosquitto: { condition: service_started }
+    environment:
+      MSP_BROKER_HOST: mosquitto
+      MSP_STORAGE: postgresql://msp:${MSP_DB_PASSWORD:-msp}@postgres/msp
+      MSP_WORKERS: "4"
+      MSP_WINDOW: "50"           # BasicMotions: 5 s at 10 Hz
+      MSP_HOP: "25"
+      MSP_STEP_THRESHOLD: "1.0"  # m/s^2 (dataset has gravity removed)
+    stop_grace_period: 30s       # time to drain queues after SIGTERM
+    restart: unless-stopped
+
+  publisher:
+    build: { context: .., dockerfile: deploy/Containerfile.tools }
+    depends_on: [processor]
+    environment:
+      MSP_BROKER_HOST: mosquitto
+    command: ["msp_tools.publisher", "--dataset", "basicmotions", "--devices", "8", "--speed", "5"]
+
+  train:
+    build: { context: .., dockerfile: deploy/Containerfile.tools }
+    profiles: [analysis]
+    depends_on:
+      postgres: { condition: service_healthy }
+    command: ["msp_tools.train", "--db", "postgresql://msp:${MSP_DB_PASSWORD:-msp}@postgres/msp",
+              "--dataset", "basicmotions", "--out", "/tmp/results"]
+
+volumes:
+  pgdata:

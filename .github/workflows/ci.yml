@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  cpp:
+    name: C++ ${{ matrix.compiler }} ${{ matrix.sanitizer || 'release' }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        sanitizer: ["", address, thread]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: msp
+          POSTGRES_PASSWORD: msp
+          POSTGRES_DB: msp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U msp" --health-interval 2s --health-retries 30
+    env:
+      MSP_TEST_PG: postgresql://msp:msp@localhost/msp_test
+      TSAN_OPTIONS: halt_on_error=1 second_deadlock_stack=1
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1 print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config protobuf-compiler libprotobuf-dev \
+            libmosquitto-dev libpqxx-dev libgtest-dev libgmock-dev
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DCMAKE_BUILD_TYPE=${{ matrix.sanitizer && 'Debug' || 'Release' }}
+          -DMSP_SANITIZER=${{ matrix.sanitizer }}
+          -DMSP_WERROR=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test (unit + PostgreSQL integration)
+        # Concurrency tests repeat 3x under the sanitizers to shake out rare interleavings.
+        run: ctest --test-dir build --output-on-failure --repeat until-fail:${{ matrix.sanitizer && '3' || '1' }}
+      - name: Benchmark (smoke)
+        if: matrix.sanitizer == ''
+        run: ./build/msp_bench 16 120 50 10
+
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Protobuf module is up to date
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          protoc --proto_path=proto --python_out=/tmp proto/imu.proto
+          sed -i 's/^import imu_pb2/from . import imu_pb2/' /tmp/imu_pb2.py
+          diff -q /tmp/imu_pb2.py python/msp_tools/imu_pb2.py
+      - name: pytest
+        run: pytest -q
+
+  end-to-end:
+    needs: [cpp, python]
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: msp, POSTGRES_PASSWORD: msp, POSTGRES_DB: msp }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U msp" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config protobuf-compiler libprotobuf-dev \
+            libmosquitto-dev libpqxx-dev libgtest-dev libgmock-dev mosquitto
+          sudo systemctl stop mosquitto   # the demo starts its own broker with deploy/mosquitto.conf
+          pip install -e .
+      - name: Build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
+      - name: Replay dataset through broker, processor and database
+        run: MSP_DB=postgresql://msp:msp@localhost/msp scripts/run_demo.sh --repeat 5
+      - uses: actions/upload-artifact@v4
+        with: { name: results, path: results/ }
+
+  lint-and-docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        run: sudo apt-get update && sudo apt-get install -y shellcheck nftables doxygen graphviz
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+      - name: nftables syntax
+        run: sudo nft -c -f deploy/msp.nft
+      - name: Doxygen
+        run: doxygen Doxyfile && test -f docs/api/html/index.html
